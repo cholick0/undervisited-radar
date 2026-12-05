@@ -324,15 +324,21 @@ function choosePicks(scored: Array<[string, number]>, drift: number): string[] {
   const top3 = sum(scored.slice(0, 3).map(([, p]) => p));
   if ((drift <= -0.115 && p1 <= 0.5 && top3 <= 1.2) || (drift <= -0.135 && p1 <= 0.65)) return [];
   let tHat: number;
-  if (drift >= 0.08) tHat = 10;
-  else if (drift <= -0.02) tHat = sum(scored.slice(0, 12).map(([, p]) => p));
+  // In a viral week more than 10 games break out, so the score's denominator
+  // is already maxed and a bottom pick with even a small probability can only
+  // add gain; the probability floor is therefore lower there than elsewhere.
+  let pFloor = 0.04;
+  if (drift >= 0.08) {
+    tHat = 10;
+    pFloor = 0.015;
+  } else if (drift <= -0.02) tHat = sum(scored.slice(0, 12).map(([, p]) => p));
   else tHat = sum(scored.slice(0, 15).map(([, p]) => p));
   const tRound = Math.round(clip(tHat, 0, 10));
   const picks: string[] = [];
   let gain = 0;
   for (let k = 1; k <= Math.min(10, scored.length); k++) {
     const [id, p] = scored[k - 1];
-    if (p < 0.04 && k > 1) break;
+    if (p < pFloor && k > 1) break;
     if (k === 1) {
       picks.push(id);
       gain += p * DISCOUNT[0];
@@ -369,7 +375,8 @@ function solveSnapshot(text: string): string[] {
   for (const g of games) {
     if (g.visits >= 25000) continue;
     const feats = gameFeatures(g, drift);
-    scored.push([g.id, breakoutProbability(feats, Math.max(100000 - g.visits, 1))]);
+    const p = breakoutProbability(feats, Math.max(100000 - g.visits, 1));
+    scored.push([g.id, Number.isFinite(p) ? p : 0]);
   }
   scored.sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
   return choosePicks(scored, drift);
